@@ -1,3 +1,5 @@
+import "./globals.css";
+
 export const metadata = {
   title: "TradingView AI Analyzer",
   description: "TradingView webhook ile AI destekli trade analiz sistemi",
