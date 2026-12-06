@@ -1,0 +1,23 @@
+{
+  "name": "mistral-pattern-analyzer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OHLCV verisi üzerinde ML tabanlı geçmiş benzerlik (pattern) tespiti ve istatistiksel edge analizi; Mistral API yalnızca özet yorum için.",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@mistralai/mistralai": "^4.1.0",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.5",
+    "@types/node": "^25.0.3",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}
