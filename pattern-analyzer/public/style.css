@@ -141,6 +141,23 @@ button:disabled { background: #3a4358; cursor: not-allowed; }
 }
 .badge-strong { background: #1d4a2f; color: #7ee2a8; border: 1px solid #2f7a4e; }
 .badge-moderate { background: #4a3a1d; color: #e2c67e; border: 1px solid #7a642f; }
+.badge-rejected { background: #3a2530; color: #e89bb0; border: 1px solid #7a4a5e; }
+
+.card-unvalidated { border-left-color: #8c5a6e; opacity: 0.92; }
+
+.row-rejected td { color: #98a2b8; }
+.row-rejected td.up, .row-rejected td.down { color: inherit; }
+
+td.reason { max-width: 260px; white-space: normal; font-size: 12px; color: #98a2b8; }
+
+select {
+  background: #0f1420;
+  color: #dde3ee;
+  border: 1px solid #2a3550;
+  border-radius: 5px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
 
 .discovery-rejected {
   background: #0f1420;

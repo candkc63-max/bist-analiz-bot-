@@ -366,10 +366,11 @@ function drawChart(data) {
   ctx.fillText("bugün", markX - 14, pad - 8);
 }
 
+let discoverySortKey = "score";
+
 function renderDiscovery(data) {
   showEl($("discovery-results"));
   hideEl($("results"));
-  hideEl($("discovery-rejected"));
 
   const m = data.meta;
   const skippedNote =
@@ -377,51 +378,110 @@ function renderDiscovery(data) {
       ? ` Veri uzunluğu yetersiz olduğu için ${m.horizonsSkipped.map((h) => h.horizon + " mum").join(", ")} ufukları değerlendirilemedi.`
       : "";
 
-  const summaryEl = $("discovery-summary");
-  summaryEl.innerHTML = esc(
+  $("discovery-summary").innerHTML = esc(
     `Motor, ${m.bars} barlık veride ${m.totalTested} aday koşul × ufuk × hedef kombinasyonunu bağımsız olarak test etti. ` +
-      `Bunlardan ${m.validatedCount} tanesi tüm doğrulama adımlarını geçti ve aşağıda önem sırasına göre listelendi. ` +
-      `${m.rejectedCount} bulgu ise kanıtları yetersiz olduğu için fırsat olarak sunulmuyor.` +
-      (m.skippedRareTests > 0 ? ` Ayrıca ${m.skippedRareTests} kombinasyon, geçmişte temel olasılığı çok düşük olduğu için değerlendirilmedi.` : "") +
+      `${m.validatedCount} tanesi tüm doğrulama adımlarını geçti; ${m.rejectedCount} tanesi doğrulanamadı. ` +
+      `Tüm sonuçlar — başarılı ya da başarısız — aşağıdaki tabloda listelenir; hiçbir sonuç gizlenmez ve doğrulama filtreleri gevşetilmedi.` +
+      (m.skippedRareTests > 0 ? ` Ayrıca ${m.skippedRareTests} kombinasyon, geçmişte temel olasılığı çok düşük olduğu için test edilemedi.` : "") +
       skippedNote
   );
 
   const list = $("discovery-list");
-  if (data.opportunities.length === 0) {
-    list.innerHTML = `<div class="qa-item"><div class="qa-a">Kanıtları yeterli hiçbir fırsat bulunamadı. Bu iyi bir işaret: sistem, doğrulanamayan bir örüntüyü size fırsat olarak satmıyor. Daha uzun geçmiş veriyle veya farklı bir enstrümanla tekrar deneyebilirsiniz.</div></div>`;
+  if (data.results.length === 0) {
+    list.innerHTML = `<div class="qa-item"><div class="qa-a">Test edilebilecek hiçbir kombinasyon bulunamadı. Daha uzun geçmiş veriyle tekrar deneyin.</div></div>`;
+    $("discovery-table").innerHTML = "";
     return;
   }
 
-  list.innerHTML = data.opportunities
-    .map((o, idx) => {
-      const conf =
-        o.confidence === "strong"
-          ? `<span class="badge badge-strong">Yüksek güven</span>`
-          : `<span class="badge badge-moderate">Orta güven</span>`;
-      const durationLine =
-        o.avgBarsToTarget !== null
-          ? `Hedefe ulaşan hareketler ortalama ${Math.round(o.avgBarsToTarget)} mumda tamamlandı.`
-          : "Hedefe ulaşan örnek yok.";
-      return `<div class="qa-item discovery-card">
-        <div class="qa-q">${idx + 1}. ${esc(o.conditionLabel)} → sonraki ${o.horizon} mum içinde %${o.threshold} üzeri yükseliş ${conf}</div>
-        <div class="qa-a">
-          Tarihte ${o.events} kez gerçekleşti; bunların ${o.successes} tanesinde (%${o.successRate.toFixed(0)}) hedefe ulaştı. Rastgele bir dönemde bu yükselişi görme olasılığı normalde %${o.baselineRate.toFixed(1)} — yani bu koşulda olasılık yaklaşık ${(o.successRate / Math.max(o.baselineRate, 0.01)).toFixed(1)} kat.<br/>
-          Ortalama getiri %${o.avgReturn.toFixed(1)} (normal: %${o.baselineAvgReturn.toFixed(1)}), ortalama en yüksek yükseliş %${o.avgMaxGain.toFixed(1)} (normal: %${o.baselineAvgGain.toFixed(1)}).<br/>
-          Yol boyunca ortalama en derin düşüş %${o.avgMaxDrawdown.toFixed(1)}.${durationLine}<br/>
-          Doğrulama: walk-forward testi geçti, istatistiksel olarak anlamlı (düzeltilmiş p=${o.qValue.toFixed(3)}, çoklu hipotez düzeltmesi uygulanmış). Örtüşen örnekler elendi, gelecek verisi hesaplara sızdırılmadı.
-        </div>
-      </div>`;
-    })
+  list.innerHTML = data.results
+    .slice(0, 10)
+    .map((o, idx) => discoveryCard(o, idx, m))
     .join("");
 
-  if (data.rejectedLabels.length > 0) {
-    const rej = $("discovery-rejected");
-    rej.innerHTML =
-      `<div class="qa-q">Doğrulanamayan adaylar (fırsat olarak sunulmuyor)</div><div class="qa-a">` +
-      esc(data.rejectedLabels.join(" · ")) +
-      `</div>`;
-    showEl(rej);
+  discoverySortKey = "score";
+  $("discovery-sort").value = "score";
+  renderDiscoveryTable(data);
+}
+
+$("discovery-sort").addEventListener("change", (e) => {
+  discoverySortKey = e.target.value;
+  if (lastDiscovery) renderDiscoveryTable(lastDiscovery);
+});
+
+function sortDiscovery(data, key) {
+  const arr = [...data.results];
+  const cmp = {
+    score: (a, b) => b.score - a.score,
+    successRate: (a, b) => b.successRate - a.successRate,
+    avgReturn: (a, b) => b.avgReturn - a.avgReturn,
+    events: (a, b) => b.events - a.events,
+  }[key];
+  arr.sort(cmp || ((a, b) => b.score - a.score));
+  return arr;
+}
+
+function renderDiscoveryTable(data) {
+  const rows = sortDiscovery(data, discoverySortKey);
+  const fmtCount = (o) =>
+    THRESHOLD_KEYS.map((t) => `%${t}: ${o.thresholdCounts[t] ?? 0}`).join(" · ");
+  let html =
+    "<thead><tr><th>Araştırılan piyasa davranışı</th><th>Ufuk</th><th>Hedef</th><th>Gerçekleşme</th><th>Başarı</th><th>Normal koşul</th><th>Avantaj</th><th>Ort. Getiri</th><th>Ort. Maks. Düşüş</th><th>Eşik başına yükseliş sayısı</th><th>Durum</th><th>Red gerekçesi</th></tr></thead><tbody>";
+  for (const o of rows) {
+    const status = o.validated
+      ? `<span class="badge badge-strong">${o.confidence === "strong" ? "Doğrulandı (yüksek güven)" : "Doğrulandı (orta güven)"}</span>`
+      : `<span class="badge badge-rejected">Doğrulanmadı</span>`;
+    html += `<tr class="${o.validated ? "" : "row-rejected"}">
+      <td>${esc(o.conditionLabel)}</td>
+      <td>${o.horizon} mum</td>
+      <td>%${o.threshold}</td>
+      <td>${o.events}</td>
+      <td class="up">%${o.successRate.toFixed(1)}</td>
+      <td>%${o.baselineRate.toFixed(1)}</td>
+      <td>${o.lift.toFixed(1)}×</td>
+      <td class="${o.avgReturn >= 0 ? "up" : "down"}">%${o.avgReturn.toFixed(1)}</td>
+      <td class="down">%${o.avgMaxDrawdown.toFixed(1)}</td>
+      <td>${fmtCount(o)}</td>
+      <td>${status}</td>
+      <td class="reason">${esc(o.rejectionReason ?? "—")}</td>
+    </tr>`;
   }
+  html += "</tbody>";
+  $("discovery-table").innerHTML = html;
+}
+
+const THRESHOLD_KEYS = ["20", "40", "50", "100"];
+
+function discoveryCard(o, idx, m) {
+  const badge = o.validated
+    ? o.confidence === "strong"
+      ? `<span class="badge badge-strong">Doğrulandı · Yüksek güven</span>`
+      : `<span class="badge badge-moderate">Doğrulandı · Orta güven</span>`
+    : `<span class="badge badge-rejected">Doğrulanmadı — fırsat olarak sunulmuyor</span>`;
+
+  const tc = THRESHOLD_KEYS.map((t) => `%${t} üzeri: ${o.thresholdCounts[t] ?? 0} dönem`).join(" · ");
+  const advantage =
+    `Bu koşulda hedefe ulaşma oranı %${o.successRate.toFixed(1)}, normal piyasa koşullarında %${o.baselineRate.toFixed(1)} — yani yaklaşık ${o.lift.toFixed(1)} kat. ` +
+    `Ortalama getiri %${o.avgReturn.toFixed(1)} (normal: %${o.baselineAvgReturn.toFixed(1)}).`;
+  const validation = o.validated
+    ? `Tüm doğrulama kriterlerini geçti: walk-forward testi, istatistiksel anlamlılık (düzeltilmiş p=${o.qValue.toFixed(3)}) ve ekonomik avantaj. Örtüşen örnekler elendi, gelecek verisi hesaplara sızdırılmadı.`
+    : `Red gerekçesi: ${o.rejectionReason ?? "kanıt yetersiz"}. Bu sonuç fırsat olarak sunulmuyor; yalnızca yapılan araştırmanın bir parçası olarak gösteriliyor.`;
+  const durationLine =
+    o.avgBarsToTarget !== null
+      ? `Hedefe ulaşan hareketler ortalama ${Math.round(o.avgBarsToTarget)} mumda tamamlandı.`
+      : "Hedefe ulaşan örnek yok.";
+
+  return `<div class="qa-item discovery-card ${o.validated ? "" : "card-unvalidated"}">
+    <div class="qa-q">${idx + 1}. ${esc(o.conditionLabel)} → sonraki ${o.horizon} mum içinde %${o.threshold} üzeri yükseliş ${badge}</div>
+    <div class="qa-a">
+      <b>Araştırılan davranış:</b> ${esc(o.conditionLabel)}; hedef, sonraki ${o.horizon} mum içinde %${o.threshold} üzeri yükseliş.<br/>
+      <b>Geçmişte kaç kere:</b> ${o.events} kez.<br/>
+      <b>Eşik başına yükseliş:</b> ${tc}.<br/>
+      <b>Ortalama getiri:</b> %${o.avgReturn.toFixed(1)} (ufuk sonunda; normal koşulda %${o.baselineAvgReturn.toFixed(1)}).<br/>
+      <b>Ortalama maksimum düşüş:</b> %${o.avgMaxDrawdown.toFixed(1)} (normal koşulda %${o.baselineAvgDrawdown.toFixed(1)}). ${durationLine}<br/>
+      <b>Normal koşullara göre avantaj:</b> ${esc(advantage)}<br/>
+      <b>Doğrulama:</b> ${esc(validation)}
+    </div>
+  </div>`;
 }
 
 function setBusy(btn, busy, text) {

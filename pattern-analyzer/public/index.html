@@ -46,8 +46,22 @@
       <section class="panel">
         <h2>2. Keşif Sonuçları</h2>
         <div id="discovery-summary" class="discovery-summary"></div>
+        <h3>En güçlü 10 aday</h3>
         <div id="discovery-list" class="discovery-list"></div>
-        <div id="discovery-rejected" class="discovery-rejected hidden"></div>
+        <h3>Tüm araştırma sonuçları</h3>
+        <p class="hint">Aşağıda yapılan her araştırma, doğrulanmış ya da doğrulanmamış olması fark etmeksizin listelenir. Doğrulama filtreleri yalnızca "durum" sütununu belirler; hiçbir sonuç gizlenmez.</p>
+        <div class="row">
+          <span class="hint">Sırala:</span>
+          <select id="discovery-sort">
+            <option value="score">Önem (güç skoru)</option>
+            <option value="successRate">Başarı oranı</option>
+            <option value="avgReturn">Ortalama getiri</option>
+            <option value="events">Gerçekleşme sayısı</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table id="discovery-table"></table>
+        </div>
       </section>
     </section>
 

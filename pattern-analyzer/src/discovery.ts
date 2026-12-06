@@ -10,7 +10,7 @@ const MIN_EVENTS = 8;
 const MIN_EVENTS_FOLD = 2;
 const MIN_BASELINE_EXPECTED = 5;
 
-export interface Opportunity {
+export interface DiscoveryCandidate {
   conditionId: string;
   conditionLabel: string;
   horizon: number;
@@ -19,16 +19,21 @@ export interface Opportunity {
   successes: number;
   successRate: number;
   baselineRate: number;
+  lift: number;
   avgMaxGain: number;
   baselineAvgGain: number;
   avgReturn: number;
   baselineAvgReturn: number;
   avgMaxDrawdown: number;
+  baselineAvgDrawdown: number;
   avgBarsToTarget: number | null;
   pValue: number;
   qValue: number;
   walkForwardPass: boolean | null;
-  confidence: "strong" | "moderate";
+  validated: boolean;
+  confidence: "strong" | "moderate" | null;
+  rejectionReason: string | null;
+  thresholdCounts: Record<string, number>;
   score: number;
 }
 
@@ -45,8 +50,7 @@ export interface DiscoveryResult {
     rejectedCount: number;
     skippedRareTests: number;
   };
-  opportunities: Opportunity[];
-  rejectedLabels: string[];
+  results: DiscoveryCandidate[];
 }
 
 interface Features {
@@ -399,30 +403,36 @@ export function discoverOpportunities(bars: Bar[]): DiscoveryResult {
         rejectedCount: 0,
         skippedRareTests: 0,
       },
-      opportunities: [],
-      rejectedLabels: [],
+      results: [],
     };
   }
 
-  interface Candidate extends Opportunity {
-    verdict: "strong" | "moderate" | "rejected";
+  interface Candidate extends DiscoveryCandidate {
     economic: boolean;
-    rejectionReason?: string;
   }
   const candidates: Candidate[] = [];
   let skippedRareTests = 0;
 
   for (const condition of conditions) {
     for (const horizon of horizonsUsed) {
+      const events = extractEvents(condition, f, horizon, 0, f.n);
+      if (events.length === 0) {
+        skippedRareTests++;
+        continue;
+      }
+
+      const thresholdCounts: Record<string, number> = {};
+      for (const t of THRESHOLDS) {
+        let c = 0;
+        for (const i of events) {
+          if (f.maxGainAt.get(horizon)![i] >= t) c++;
+        }
+        thresholdCounts[String(t)] = c;
+      }
+
       for (const threshold of THRESHOLDS) {
         const base = baselineFor(f, horizon, threshold, 0, f.n);
         if (base.count * (base.successRate / 100) < MIN_BASELINE_EXPECTED) {
-          skippedRareTests++;
-          continue;
-        }
-
-        const events = extractEvents(condition, f, horizon, 0, f.n);
-        if (events.length === 0) {
           skippedRareTests++;
           continue;
         }
@@ -459,11 +469,13 @@ export function discoverOpportunities(bars: Bar[]): DiscoveryResult {
           successes,
           successRate,
           baselineRate: base.successRate,
+          lift,
           avgMaxGain: gainSum / Math.max(successes, 1),
           baselineAvgGain: base.avgGain,
           avgReturn: returnSum / events.length,
           baselineAvgReturn: base.avgReturn,
           avgMaxDrawdown: ddSum / events.length,
+          baselineAvgDrawdown: base.avgDd,
           avgBarsToTarget:
             barsToTargets.length > 0
               ? barsToTargets.reduce((a, b) => a + b, 0) / barsToTargets.length
@@ -471,9 +483,11 @@ export function discoverOpportunities(bars: Bar[]): DiscoveryResult {
           pValue,
           qValue: 1,
           walkForwardPass,
-          confidence: "moderate",
+          validated: false,
+          confidence: null,
+          rejectionReason: null,
+          thresholdCounts,
           economic,
-          verdict: "rejected",
           score: 0,
         });
       }
@@ -486,9 +500,9 @@ export function discoverOpportunities(bars: Bar[]): DiscoveryResult {
   for (const c of candidates) {
     const significant = c.qValue <= MAX_Q;
     const walkOk = c.walkForwardPass === true;
-    const validated = significant && c.economic && walkOk && c.events >= MIN_EVENTS;
-    if (!validated) {
-      c.verdict = "rejected";
+    const isValidated = significant && c.economic && walkOk && c.events >= MIN_EVENTS;
+    c.validated = isValidated;
+    if (!isValidated) {
       const reasons: string[] = [];
       if (c.events < MIN_EVENTS) reasons.push(`örnek sayısı yetersiz (${c.events})`);
       if (!significant) reasons.push(`istatistiksel olarak anlamlı değil (q=${c.qValue.toFixed(3)})`);
@@ -497,17 +511,16 @@ export function discoverOpportunities(bars: Bar[]): DiscoveryResult {
       else if (c.walkForwardPass === null) reasons.push("walk-forward için örnek yetersiz");
       c.rejectionReason = reasons.join(", ");
     } else if (c.events >= 20 && c.successRate / c.baselineRate >= 2) {
-      c.verdict = "strong";
+      c.confidence = "strong";
     } else {
-      c.verdict = "moderate";
+      c.confidence = "moderate";
     }
     c.score =
       (c.successRate / c.baselineRate) * Math.sqrt(c.events) * (c.qValue > 0 ? -Math.log10(c.qValue) : 10);
   }
 
-  const validated = candidates.filter((c) => c.verdict !== "rejected");
-  validated.sort((a, b) => b.score - a.score);
-  const rejected = candidates.filter((c) => c.verdict === "rejected");
+  const validatedCount = candidates.filter((c) => c.validated).length;
+  const results = [...candidates].sort((a, b) => b.score - a.score);
 
   return {
     meta: {
@@ -518,41 +531,10 @@ export function discoverOpportunities(bars: Bar[]): DiscoveryResult {
       horizonsSkipped,
       thresholds: THRESHOLDS,
       totalTested: candidates.length,
-      validatedCount: validated.length,
-      rejectedCount: rejected.length,
+      validatedCount,
+      rejectedCount: candidates.length - validatedCount,
       skippedRareTests,
     },
-    opportunities: validated.map((c) => ({
-      conditionId: c.conditionId,
-      conditionLabel: c.conditionLabel,
-      horizon: c.horizon,
-      threshold: c.threshold,
-      events: c.events,
-      successes: c.successes,
-      successRate: c.successRate,
-      baselineRate: c.baselineRate,
-      avgMaxGain: c.avgMaxGain,
-      baselineAvgGain: c.baselineAvgGain,
-      avgReturn: c.avgReturn,
-      baselineAvgReturn: c.baselineAvgReturn,
-      avgMaxDrawdown: c.avgMaxDrawdown,
-      avgBarsToTarget: c.avgBarsToTarget,
-      pValue: c.pValue,
-      qValue: c.qValue,
-      walkForwardPass: c.walkForwardPass,
-      confidence: c.verdict === "strong" ? "strong" : "moderate",
-      score: c.score,
-    })),
-    rejectedLabels: [
-      ...new Set(
-        rejected
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 20)
-          .map(
-            (c) =>
-              `${c.conditionLabel} → ${c.horizon} mum içinde %${c.threshold} hedef (doğrulanamadı: ${c.rejectionReason ?? "kanıt yetersiz"})`
-          )
-      ),
-    ],
+    results,
   };
 }
