@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Örüntü Analiz Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>📊 Örüntü Analiz Dashboard</h1>
+    <p>OHLCV verisi → geçmiş benzerlik tespiti → sade Türkçe sonuç raporu</p>
+  </header>
+
+  <main>
+    <section class="panel" id="input-panel">
+      <h2>1. Veri Girişi</h2>
+      <div class="row">
+        <div class="mode-tabs">
+          <button type="button" id="mode-pattern" class="tab active">Güncel Örüntü Analizi</button>
+          <button type="button" id="mode-discovery" class="tab">Otomatik Fırsat Keşfi</button>
+        </div>
+      </div>
+      <div class="row">
+        <label class="file-label">
+          CSV Yükle
+          <input type="file" id="csv-file" accept=".csv,.txt" />
+        </label>
+        <span class="hint">veya aşağıya yapıştırın (Date,Open,High,Low,Close,Volume)</span>
+      </div>
+      <textarea id="csv-text" rows="6" placeholder="Date,Open,High,Low,Close,Volume&#10;2024-01-02,100.5,101.2,99.8,100.9,1234567&#10;..."></textarea>
+      <div class="row params" id="pattern-params">
+        <label>Pencere (N bar): <input type="number" id="window-size" value="20" min="5" max="120" /></label>
+        <label>Ufuklar (bar): <input type="text" id="horizons" value="5,10,20" /></label>
+        <label>Eş sayısı (K): <input type="number" id="top-k" value="15" min="5" max="100" /></label>
+        <button id="analyze-btn">Analiz Et</button>
+      </div>
+      <div class="row params hidden" id="discovery-params">
+        <span class="hint">Motor, yüklediğiniz verinin tamamını sabit bir koşul ailesiyle tarar; ufuklar 5–250 mum, hedefler %20–%100'dür. Örtüşen örnekler elenir, walk-forward doğrulaması ve çoklu hipotez düzeltmesi uygulanır. Kanıtı yeterli olmayan bulgular fırsat olarak sunulmaz.</span>
+        <button id="discover-btn">Fırsat Ara</button>
+      </div>
+      <div id="error" class="error hidden"></div>
+    </section>
+
+    <section id="discovery-results" class="hidden">
+      <section class="panel">
+        <h2>2. Keşif Sonuçları</h2>
+        <div id="discovery-summary" class="discovery-summary"></div>
+        <h3>En güçlü 10 aday</h3>
+        <div id="discovery-list" class="discovery-list"></div>
+        <h3>Tüm araştırma sonuçları</h3>
+        <p class="hint">Aşağıda yapılan her araştırma, doğrulanmış ya da doğrulanmamış olması fark etmeksizin listelenir. Doğrulama filtreleri yalnızca "durum" sütununu belirler; hiçbir sonuç gizlenmez.</p>
+        <div class="row">
+          <span class="hint">Sırala:</span>
+          <select id="discovery-sort">
+            <option value="score">Önem (güç skoru)</option>
+            <option value="successRate">Başarı oranı</option>
+            <option value="avgReturn">Ortalama getiri</option>
+            <option value="events">Gerçekleşme sayısı</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table id="discovery-table"></table>
+        </div>
+      </section>
+    </section>
+
+    <section id="results" class="hidden">
+      <section class="panel">
+        <h2>2. Sonuç</h2>
+        <div class="row" id="horizon-tabs"></div>
+        <div id="qa" class="qa"></div>
+      </section>
+
+      <section class="panel">
+        <h2>3. Mistral Yorumu</h2>
+        <button id="interpret-btn">Mistral ile Yorumla</button>
+        <div id="summary" class="summary hidden"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Teknik Detay</h2>
+        <p class="hint">Teknik metrikler ve ham veriler burada; ana sonuç ekranını sade tutmak için varsayılan olarak gizlidir.</p>
+        <button id="toggle-detail">Teknik Detayı Göster</button>
+        <div id="detail" class="hidden">
+          <canvas id="chart" width="900" height="260"></canvas>
+          <p class="hint">Kalın çizgi: güncel pencere · İnce çizgiler: en benzer geçmiş dönemler · İşaretler: ileri getiriler</p>
+          <h3>Benzer dönemler (ham veri)</h3>
+          <div class="table-wrap">
+            <table id="matches-table"></table>
+          </div>
+          <h3>İstatistiksel metrikler (ham veri)</h3>
+          <div class="table-wrap">
+            <table id="stats-table"></table>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
