@@ -24,6 +24,14 @@ OHLCV piyasa verisi üzerinde makine öğrenmesi tabanlı geçmiş benzerlik tes
    - Gerçek bir istatistiksel avantaj var mı? (binom testi p değeri ile, kanıt yetersizse açıkça belirtilir)
 5. **Mistral yorumu:** Tüm bu istatistikler modele verilir; aynı soru-cevap formatında, sayı uydurması engellenmiş sade Türkçe özet döner.
 6. **Teknik detay sekmesi:** Ham benzerlik/istatistik tabloları ve bindirmeli grafik varsayılan olarak gizlidir.
+7. **Otomatik Fırsat Keşfi (ikinci mod):** Yüklenen verinin tamamını bağımsız olarak tarar; yalnızca güncel harekete benzeyen değil, tekrar eden tüm piyasa davranışlarını ve büyük trend başlangıç koşullarını arar.
+   - 10 sabit koşul (momentum, kırılım, sıkışma, toparlanma vb.) × 5/10/20/40/60/120/250 mum ufukları × %20/%40/%50/%100 hedefleri
+   - Geleceği görme hatası yok (tüm koşullar yalnızca geçmiş veriyle değerlendirilir), örtüşen örnekler elenir
+   - Aşırı optimizasyona karşı sabit koşul ailesi; çoklu hipotez yanlılığı Benjamini-Hochberg FDR düzeltmesiyle kontrol edilir
+   - Walk-forward doğrulaması (verinin 3 kronolojik bölümünde tutarlılık şartı)
+   - Sonuçlar piyasanın normal getiri dağılımıyla (tüm barların koşulsuz olasılıkları) karşılaştırılır
+   - İstatistiksel (q ≤ 0,10) VE ekonomik (getiri avantajı) VE walk-forward doğrulamasını geçemeyen bulgular fırsat olarak sunulmaz; nedenleriyle birlikte şeffaf şekilde listelenir
+   - Her doğrulanmış bulgu için sade Türkçe rapor: gerçekleşme sayısı, başarı oranı, normal dağılımla karşılaştırma, ortalama getiri, maksimum düşüş, hedefe ulaşma süresi ve güven derecesi (Yüksek/Orta)
 
 ## Kurulum
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Mistral } from "@mistralai/mistralai";
 import { parseOhlcvCsv, type Bar } from "./csv.js";
 import { analyze, type AnalysisResult } from "./analysis.js";
+import { discoverOpportunities } from "./discovery.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -63,6 +64,34 @@ app.post("/api/analyze", (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Analiz başarısız oldu." });
+  }
+});
+
+app.post("/api/discover", (req, res) => {
+  try {
+    const body = req.body as AnalyzeBody;
+    const csv = body.csv ?? "";
+    if (!csv.trim()) {
+      res.status(400).json({ error: "CSV verisi boş. Dosya yükleyin veya yapıştırın." });
+      return;
+    }
+    if (Buffer.byteLength(csv, "utf8") > MAX_CSV_BYTES) {
+      res.status(413).json({ error: "CSV çok büyük (maksimum 8 MB)." });
+      return;
+    }
+
+    let bars: Bar[];
+    try {
+      bars = parseOhlcvCsv(csv);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "CSV ayrıştırılamadı." });
+      return;
+    }
+
+    const result = discoverOpportunities(bars);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Keşif analizi başarısız oldu." });
   }
 });
 

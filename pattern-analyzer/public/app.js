@@ -1,7 +1,49 @@
 const $ = (id) => document.getElementById(id);
 
 let lastAnalysis = null;
+let lastDiscovery = null;
 let selectedHorizon = null;
+let mode = "pattern";
+
+function setMode(next) {
+  mode = next;
+  $("mode-pattern").classList.toggle("active", mode === "pattern");
+  $("mode-discovery").classList.toggle("active", mode === "discovery");
+  if (mode === "pattern") {
+    showEl($("pattern-params"));
+    hideEl($("discovery-params"));
+    $("analyze-btn").textContent = "Analiz Et";
+  } else {
+    hideEl($("pattern-params"));
+    showEl($("discovery-params"));
+    $("discover-btn").textContent = "Fırsat Ara";
+  }
+}
+
+$("mode-pattern").addEventListener("click", () => setMode("pattern"));
+$("mode-discovery").addEventListener("click", () => setMode("discovery"));
+
+$("discover-btn").addEventListener("click", async () => {
+  hideError();
+  const csv = $("csv-text").value.trim();
+  if (!csv) return showError("Lütfen bir CSV dosyası yükleyin veya veri yapıştırın.");
+  setBusy($("discover-btn"), true, "Tarihi tarıyor...");
+  try {
+    const res = await fetch("/api/discover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ csv }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Keşif analizi başarısız oldu.");
+    lastDiscovery = data;
+    renderDiscovery(data);
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    setBusy($("discover-btn"), false, "Fırsat Ara");
+  }
+});
 
 $("csv-file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -187,6 +229,7 @@ function renderQa(data) {
 
 function render(data) {
   showEl($("results"));
+  hideEl($("discovery-results"));
   renderHorizonTabs(data);
   renderQa(data);
   renderDetailTables(data);
@@ -321,6 +364,64 @@ function drawChart(data) {
   ctx.fillText("0 bar", pad, H - 8);
   ctx.fillText(`${totalLen - 1} bar`, W - pad - 34, H - 8);
   ctx.fillText("bugün", markX - 14, pad - 8);
+}
+
+function renderDiscovery(data) {
+  showEl($("discovery-results"));
+  hideEl($("results"));
+  hideEl($("discovery-rejected"));
+
+  const m = data.meta;
+  const skippedNote =
+    m.horizonsSkipped.length > 0
+      ? ` Veri uzunluğu yetersiz olduğu için ${m.horizonsSkipped.map((h) => h.horizon + " mum").join(", ")} ufukları değerlendirilemedi.`
+      : "";
+
+  const summaryEl = $("discovery-summary");
+  summaryEl.innerHTML = esc(
+    `Motor, ${m.bars} barlık veride ${m.totalTested} aday koşul × ufuk × hedef kombinasyonunu bağımsız olarak test etti. ` +
+      `Bunlardan ${m.validatedCount} tanesi tüm doğrulama adımlarını geçti ve aşağıda önem sırasına göre listelendi. ` +
+      `${m.rejectedCount} bulgu ise kanıtları yetersiz olduğu için fırsat olarak sunulmuyor.` +
+      (m.skippedRareTests > 0 ? ` Ayrıca ${m.skippedRareTests} kombinasyon, geçmişte temel olasılığı çok düşük olduğu için değerlendirilmedi.` : "") +
+      skippedNote
+  );
+
+  const list = $("discovery-list");
+  if (data.opportunities.length === 0) {
+    list.innerHTML = `<div class="qa-item"><div class="qa-a">Kanıtları yeterli hiçbir fırsat bulunamadı. Bu iyi bir işaret: sistem, doğrulanamayan bir örüntüyü size fırsat olarak satmıyor. Daha uzun geçmiş veriyle veya farklı bir enstrümanla tekrar deneyebilirsiniz.</div></div>`;
+    return;
+  }
+
+  list.innerHTML = data.opportunities
+    .map((o, idx) => {
+      const conf =
+        o.confidence === "strong"
+          ? `<span class="badge badge-strong">Yüksek güven</span>`
+          : `<span class="badge badge-moderate">Orta güven</span>`;
+      const durationLine =
+        o.avgBarsToTarget !== null
+          ? `Hedefe ulaşan hareketler ortalama ${Math.round(o.avgBarsToTarget)} mumda tamamlandı.`
+          : "Hedefe ulaşan örnek yok.";
+      return `<div class="qa-item discovery-card">
+        <div class="qa-q">${idx + 1}. ${esc(o.conditionLabel)} → sonraki ${o.horizon} mum içinde %${o.threshold} üzeri yükseliş ${conf}</div>
+        <div class="qa-a">
+          Tarihte ${o.events} kez gerçekleşti; bunların ${o.successes} tanesinde (%${o.successRate.toFixed(0)}) hedefe ulaştı. Rastgele bir dönemde bu yükselişi görme olasılığı normalde %${o.baselineRate.toFixed(1)} — yani bu koşulda olasılık yaklaşık ${(o.successRate / Math.max(o.baselineRate, 0.01)).toFixed(1)} kat.<br/>
+          Ortalama getiri %${o.avgReturn.toFixed(1)} (normal: %${o.baselineAvgReturn.toFixed(1)}), ortalama en yüksek yükseliş %${o.avgMaxGain.toFixed(1)} (normal: %${o.baselineAvgGain.toFixed(1)}).<br/>
+          Yol boyunca ortalama en derin düşüş %${o.avgMaxDrawdown.toFixed(1)}.${durationLine}<br/>
+          Doğrulama: walk-forward testi geçti, istatistiksel olarak anlamlı (düzeltilmiş p=${o.qValue.toFixed(3)}, çoklu hipotez düzeltmesi uygulanmış). Örtüşen örnekler elendi, gelecek verisi hesaplara sızdırılmadı.
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  if (data.rejectedLabels.length > 0) {
+    const rej = $("discovery-rejected");
+    rej.innerHTML =
+      `<div class="qa-q">Doğrulanamayan adaylar (fırsat olarak sunulmuyor)</div><div class="qa-a">` +
+      esc(data.rejectedLabels.join(" · ")) +
+      `</div>`;
+    showEl(rej);
+  }
 }
 
 function setBusy(btn, busy, text) {
