@@ -67,41 +67,53 @@ app.post("/api/analyze", (req, res) => {
 });
 
 function buildPrompt(result: AnalysisResult): string {
-  const statLines = result.stats
-    .map(
-      (s) =>
-        `- ${s.horizon} bar ileri: örnek=${s.samples}, yukarı olasılığı=%${s.upProbability.toFixed(1)}, ` +
-        `ortalama yükseliş=%${s.avgUpMove.toFixed(2)}, ortalama düşüş=%${s.avgDownMove.toFixed(2)}, ` +
-        `ort. MFE=%${s.avgMfe.toFixed(2)}, ort. MAE=%${s.avgMae.toFixed(2)}, beklenen değer(edge)=%${s.expectancy.toFixed(3)}`
-    )
-    .join("\n");
-
-  const matchLines = result.matches
-    .slice(0, 10)
-    .map((m) => {
-      const fwd = m.forward.map((f) => `${f.horizon} bar:%${f.ret.toFixed(2)}`).join(", ");
-      return `- ${m.date} (benzerlik=${m.similarity.toFixed(3)}, DTW=${m.dtw.toFixed(3)}) ileri getiriler: ${fwd}`;
+  const blocks = result.stats
+    .map((s) => {
+      const v = s.validation;
+      return [
+        `--- ${s.horizon} bar ileri ---`,
+        `Benzer dönem sayısı: ${s.samples} (analiz edilen veri: ${result.meta.bars} bar, benzerlik motorunun taradığı toplam pencere: ${result.meta.totalCandidates})`,
+        `Yükseliş yaşanan dönem: ${s.upCount}, düşüş yaşanan dönem: ${s.downCount}`,
+        `Ortalama yükseliş: %${s.avgUpMove.toFixed(2)}, ortalama düşüş: %${s.avgDownMove.toFixed(2)}`,
+        `%20 üzeri yükseliş: ${s.over20Count} dönem, %40 üzeri: ${s.over40Count} dönem, %50 üzeri: ${s.over50Count} dönem`,
+        `Yükselişlerin zirveye ulaşma süresi: ${s.avgBarsToPeak !== null ? `ortalama ${s.avgBarsToPeak.toFixed(1)} mum` : "yükseliş örneği yok"}; düşüşlerin dipe ulaşma süresi: ${s.avgBarsToTrough !== null ? `ortalama ${s.avgBarsToTrough.toFixed(1)} mum` : "düşüş örneği yok"}`,
+        `Yükseliş öncesi oluşum içindeki en büyük geri çekilme: ${s.avgDrawdownBeforeRise !== null ? `ortalama %${s.avgDrawdownBeforeRise.toFixed(2)}, en kötü %${(s.maxDrawdownBeforeRise ?? 0).toFixed(2)}` : "yükseliş örneği yok"}`,
+        v
+          ? `Bağımsız doğrulama (verinin ilk %70'i vs son %30'u): eğitim ${v.trainSamples} örnek (yukarı olasılığı %${v.trainUpProbability.toFixed(1)}), doğrulama ${v.validationSamples} örnek (yukarı olasılığı %${v.validationUpProbability.toFixed(1)}), yön uyumu: ${v.directionAgrees === null ? "değerlendirilemedi (örnek az)" : v.directionAgrees ? "var" : "yok"}`
+          : "Bağımsız doğrulama yapılamadı.",
+        `İstatistiksel test: yukarı/aşağı dengesi için binom testi p değeri = ${s.pValue !== null ? s.pValue.toFixed(4) : "hesaplanamadı"} (0,05'ten küçükse rastgelelikten kaynaklanma ihtimali düşük sayılır)`,
+      ].join("\n");
     })
-    .join("\n");
+    .join("\n\n");
+
+  const matchDates = result.matches
+    .slice(0, 10)
+    .map((m) => m.date)
+    .join(", ");
 
   return [
     `Analiz aralığı: ${result.meta.firstDate} - ${result.meta.lastDate} (${result.meta.bars} bar).`,
     `Güncel pencere: ${result.current.startDate} - ${result.current.endDate} (${result.meta.windowSize} bar), son kapanış ${result.current.lastClose}.`,
     `Güncel pencerenin kümülatif yüzde değişim yolu: [${result.current.path.map((p) => p.toFixed(2)).join(", ")}]`,
+    `En benzer geçmiş dönemlerin başlangıç tarihleri: ${matchDates}`,
     "",
-    "Geçmişte en benzer dönemler (k-NN, kosinüs benzerliği + DTW):",
-    matchLines,
-    "",
-    "Benzer dönemler sonrasındaki istatistiksel sonuçlar:",
-    statLines,
+    blocks,
   ].join("\n");
 }
 
 const SYSTEM_PROMPT =
   "Sen bir finansal veri analistisin. Sana bir örüntü eşleştirme motorunun hesapladığı istatistikleri veriyorum. " +
-  "Bu istatistikleri kısa ve net bir Türkçe özet rapor olarak yorumla: benzer dönemlerin ortak yönü, yukarı/aşağı olasılıklarının dengesi, " +
-  "beklenen değer (edge) ve risk (MAE/MFE) açısından ne işaret ettiklerini 4-6 madde ile açıkla. " +
-  "Yeni sayı uydurma, yalnızca verilen verileri kullan. Kesin gelecek tahmini verme; olasılıksal dil kullan. " +
+  "Bunları sade Türkçeyle, teknik jargon kullanmadan yorumla. Yanıtını şu başlıklar halinde ver:\n" +
+  "1) Geçmişte bu olay kaç kere gerçekleşti?\n" +
+  "2) Kaçında yükseliş, kaçında düşüş yaşandı?\n" +
+  "3) Ortalama yükseliş ve düşüş yüzde kaç?\n" +
+  "4) Kaçında %20, %40 ve %50 üzeri yükseliş gerçekleşti?\n" +
+  "5) Bu hareketler ortalama kaç mumda tamamlandı?\n" +
+  "6) Yükseliş öncesinde fiyat maksimum ne kadar düştü?\n" +
+  "7) Bağımsız test verilerinde sonuçlar doğrulandı mı?\n" +
+  "8) Gerçek bir istatistiksel avantaj var mı?\n" +
+  "Kurallar: Yalnızca verilen sayıları kullan, yeni sayı uydurma. Yeterli kanıt veya örnek yoksa bunu açıkça belirt " +
+  "(örneğin 'doğrulama için yeterli örnek yok'). Kesin gelecek tahmini verme; olasılıksal dil kullan. " +
   "Yatırım tavsiyesi verme, sonuna tek cümlelik bir risk notu ekle.";
 
 app.post("/api/interpret", async (req, res) => {

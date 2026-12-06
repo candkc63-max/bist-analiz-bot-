@@ -9,7 +9,7 @@
 <body>
   <header>
     <h1>📊 Örüntü Analiz Dashboard</h1>
-    <p>OHLCV verisi → geçmiş benzerlik tespiti (k-NN + kosinüs + DTW) → istatistiksel edge → Mistral özet yorum</p>
+    <p>OHLCV verisi → geçmiş benzerlik tespiti → sade Türkçe sonuç raporu</p>
   </header>
 
   <main>
@@ -34,30 +34,33 @@
 
     <section id="results" class="hidden">
       <section class="panel">
-        <h2>2. Güncel Piyasa Hareketi</h2>
-        <div id="current-info" class="cards"></div>
-        <canvas id="chart" width="900" height="260"></canvas>
-        <p class="hint">Kalın çizgi: güncel pencere (z-skor normalize % yol) · İnce renkli çizgiler: en benzer geçmiş dönemlerin devamı (ufuk boyunca)</p>
+        <h2>2. Sonuç</h2>
+        <div class="row" id="horizon-tabs"></div>
+        <div id="qa" class="qa"></div>
       </section>
 
       <section class="panel">
-        <h2>3. Geçmişte En Benzer Dönemler</h2>
-        <div class="table-wrap">
-          <table id="matches-table"></table>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>4. Olasılık ve İstatistiksel Edge</h2>
-        <div class="table-wrap">
-          <table id="stats-table"></table>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>5. Mistral Özet Yorumu</h2>
+        <h2>3. Mistral Yorumu</h2>
         <button id="interpret-btn">Mistral ile Yorumla</button>
         <div id="summary" class="summary hidden"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Teknik Detay</h2>
+        <p class="hint">Teknik metrikler ve ham veriler burada; ana sonuç ekranını sade tutmak için varsayılan olarak gizlidir.</p>
+        <button id="toggle-detail">Teknik Detayı Göster</button>
+        <div id="detail" class="hidden">
+          <canvas id="chart" width="900" height="260"></canvas>
+          <p class="hint">Kalın çizgi: güncel pencere · İnce çizgiler: en benzer geçmiş dönemler · İşaretler: ileri getiriler</p>
+          <h3>Benzer dönemler (ham veri)</h3>
+          <div class="table-wrap">
+            <table id="matches-table"></table>
+          </div>
+          <h3>İstatistiksel metrikler (ham veri)</h3>
+          <div class="table-wrap">
+            <table id="stats-table"></table>
+          </div>
+        </div>
       </section>
     </section>
   </main>

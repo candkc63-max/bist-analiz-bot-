@@ -65,6 +65,7 @@ export interface MatchResult {
   currentStartDate: string;
   currentEndDate: string;
   matches: Match[];
+  all: Match[];
 }
 
 export function findSimilarWindows(bars: Bar[], options: MatchOptions): MatchResult {
@@ -91,5 +92,6 @@ export function findSimilarWindows(bars: Bar[], options: MatchOptions): MatchRes
     currentStartDate: bars[queryStart].date,
     currentEndDate: bars[bars.length - 1].date,
     matches: candidates.slice(0, topK),
+    all: candidates,
   };
 }

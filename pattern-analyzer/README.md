@@ -13,8 +13,17 @@ OHLCV piyasa verisi üzerinde makine öğrenmesi tabanlı geçmiş benzerlik tes
    - Ortalama yükseliş ve ortalama düşüş oranları
    - Ortalama MFE (maksimum lehte hareket) ve MAE (maksimum aleyhte hareket)
    - Beklenen değer (Edge / Expectancy) skoru ve örnek sayısı
-4. **Mistral yorumu:** Tüm bu istatistikler modele verilir; olasılıksal dille kısa Türkçe özet rapor döner.
-5. **Dashboard:** Güncel hareket, benzer dönemlerin grafik üstü bindirmesi, eşleşme ve edge tabloları.
+4. **Sade sonuç ekranı:** Her ufuk için 8 soruya sade Türkçe cevap:
+   - Geçmişte bu olay kaç kere gerçekleşti?
+   - Kaçında yükseliş, kaçında düşüş yaşandı?
+   - Ortalama yükseliş ve düşüş yüzde kaç?
+   - Kaçında %20, %40 ve %50 üzeri yükseliş gerçekleşti?
+   - Bu hareketler ortalama kaç mumda tamamlandı?
+   - Yükseliş öncesinde fiyat maksimum ne kadar düştü?
+   - Bağımsız test verilerinde sonuçlar doğrulandı mı? (verinin ilk %70'i ile son %30'u karşılaştırılır)
+   - Gerçek bir istatistiksel avantaj var mı? (binom testi p değeri ile, kanıt yetersizse açıkça belirtilir)
+5. **Mistral yorumu:** Tüm bu istatistikler modele verilir; aynı soru-cevap formatında, sayı uydurması engellenmiş sade Türkçe özet döner.
+6. **Teknik detay sekmesi:** Ham benzerlik/istatistik tabloları ve bindirmeli grafik varsayılan olarak gizlidir.
 
 ## Kurulum
 

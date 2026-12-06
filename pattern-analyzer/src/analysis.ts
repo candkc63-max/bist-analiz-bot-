@@ -1,6 +1,6 @@
 import type { Bar } from "./csv.js";
-import { findSimilarWindows, type MatchResult } from "./pattern.js";
-import { computeHorizonStats, type HorizonStats } from "./stats.js";
+import { findSimilarWindows, type Match, type MatchResult } from "./pattern.js";
+import { computeHorizonStats, type HorizonStats, type ValidationCheck } from "./stats.js";
 
 export interface AnalysisRequest {
   bars: Bar[];
@@ -26,6 +26,8 @@ export interface AnalysisResult {
     windowSize: number;
     topK: number;
     horizons: number[];
+    splitIndex: number;
+    totalCandidates: number;
   };
   current: {
     startDate: string;
@@ -35,6 +37,37 @@ export interface AnalysisResult {
   };
   matches: MatchWithForward[];
   stats: HorizonStats[];
+}
+
+function pickByIndex(all: Match[], fromIndex: number, toIndex: number, topK: number): Match[] {
+  return all.filter((m) => m.index >= fromIndex && m.index < toIndex).slice(0, topK);
+}
+
+function buildValidation(
+  bars: Bar[],
+  allMatches: Match[],
+  windowSize: number,
+  horizon: number,
+  splitIndex: number,
+  topK: number
+): ValidationCheck {
+  const train = pickByIndex(allMatches, 0, splitIndex, topK);
+  const validation = pickByIndex(allMatches, splitIndex, bars.length, topK);
+  const trainStats = computeHorizonStats(bars, train, windowSize, horizon);
+  const validationStats = computeHorizonStats(bars, validation, windowSize, horizon);
+
+  const directionAgrees =
+    trainStats.samples >= 5 && validationStats.samples >= 5
+      ? (trainStats.upProbability > 50) === (validationStats.upProbability > 50)
+      : null;
+
+  return {
+    trainSamples: trainStats.samples,
+    validationSamples: validationStats.samples,
+    trainUpProbability: trainStats.upProbability,
+    validationUpProbability: validationStats.upProbability,
+    directionAgrees,
+  };
 }
 
 export function analyze(req: AnalysisRequest): AnalysisResult {
@@ -58,7 +91,16 @@ export function analyze(req: AnalysisRequest): AnalysisResult {
     };
   });
 
-  const stats = horizons.map((h) => computeHorizonStats(bars, matchResult.matches, windowSize, h));
+  const splitIndex = Math.floor(bars.length * 0.7);
+  const stats = horizons.map((h) =>
+    computeHorizonStats(
+      bars,
+      matchResult.matches,
+      windowSize,
+      h,
+      buildValidation(bars, matchResult.all, windowSize, h, splitIndex, topK)
+    )
+  );
 
   return {
     meta: {
@@ -68,6 +110,8 @@ export function analyze(req: AnalysisRequest): AnalysisResult {
       windowSize,
       topK,
       horizons,
+      splitIndex,
+      totalCandidates: matchResult.all.length,
     },
     current: {
       startDate: matchResult.currentStartDate,

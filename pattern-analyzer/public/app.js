@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 let lastAnalysis = null;
+let selectedHorizon = null;
 
 $("csv-file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -30,6 +31,7 @@ $("analyze-btn").addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Analiz başarısız oldu.");
     lastAnalysis = data;
+    selectedHorizon = data.meta.horizons[0];
     render(data);
   } catch (err) {
     showError(err.message);
@@ -59,19 +61,144 @@ $("interpret-btn").addEventListener("click", async () => {
   }
 });
 
+$("toggle-detail").addEventListener("click", () => {
+  const detail = $("detail");
+  const isHidden = detail.classList.contains("hidden");
+  if (isHidden) {
+    showEl(detail);
+    $("toggle-detail").textContent = "Teknik Detayı Gizle";
+    drawChart(lastAnalysis);
+  } else {
+    hideEl(detail);
+    $("toggle-detail").textContent = "Teknik Detayı Göster";
+  }
+});
+
+function renderHorizonTabs(data) {
+  const tabs = $("horizon-tabs");
+  tabs.innerHTML = "";
+  for (const h of data.meta.horizons) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tab" + (h === selectedHorizon ? " active" : "");
+    btn.textContent = `${h} bar sonrası`;
+    btn.addEventListener("click", () => {
+      selectedHorizon = h;
+      renderHorizonTabs(data);
+      renderQa(data);
+    });
+    tabs.appendChild(btn);
+  }
+}
+
+function statFor(data, horizon) {
+  return data.stats.find((s) => s.horizon === horizon);
+}
+
+function advantageVerdict(s) {
+  if (s.samples < 10) {
+    return `Yeterli kanıt yok: yalnızca ${s.samples} örnek var. Güvenilir bir istatistiksel avantaj göstermek için en az 10-20 benzer dönem gerekir.`;
+  }
+  const p = s.pValue;
+  if (p !== null && p < 0.05) {
+    return `Olası bir istatistiksel avantaj var gibi görünüyor: ${s.samples} örnekte dengenin bu kadar sapması rastgele bir veride %-${(p * 100).toFixed(1)} ihtimalle görülür (binom testi p=${p.toFixed(4)}). Ancak çok sayıda ufuk ve parametre denendiği için bu sonuç şansa bağlanma riski taşır.`;
+  }
+  return `Anlamlı bir istatistiksel avantaj gösterilemiyor: ${s.samples} örnekte yukarı/aşağı dengesi rastgelelikten ayırt edilebilir değil (binom testi p=${p !== null ? p.toFixed(4) : "—"})${s.samples < 20 ? ", ayrıca örnek sayısı az" : ""}.`;
+}
+
+function validationAnswer(s) {
+  const v = s.validation;
+  if (!v) return "Bağımsız doğrulama yapılamadı.";
+  if (v.directionAgrees === null) {
+    return `Doğrulama için yeterli bağımsız örnek yok: verinin son %30'unda bu olaya benzeyen yalnızca ${v.validationSamples} dönem bulundu (en az 5 gerekir). Sonuç yalnızca tek veri setinden geldiği için kesin sayılmaz.`;
+  }
+  if (v.directionAgrees) {
+    return `Evet, verinin son %30'unda da aynı yönde sonuç gözlendi: eğitim bölümünde yukarı olasılığı %${v.trainUpProbability.toFixed(0)}, doğrulama bölümünde %${v.validationUpProbability.toFixed(0)} (${v.validationSamples} örnek). Bu, sonucun yalnızca tek bir döneme özgü olmadığını düşündürür; ancak ayrı bir piyasa/kayıt üzerinde test edilmedikçe kesin doğrulama sayılmaz.`;
+  }
+  return `Hayır, doğrulanamadı: verinin son %30'unda aynı yönde sonuç gözlenmedi (eğitim: yukarı %${v.trainUpProbability.toFixed(0)}, doğrulama: yukarı %${v.validationUpProbability.toFixed(0)}, ${v.validationSamples} örnek). Bu bulgu sağlam sayılmaz.`;
+}
+
+function renderQa(data) {
+  const s = statFor(data, selectedHorizon);
+  if (!s) return;
+  const qa = $("qa");
+  const no = (label) => `Yok — bu ufukta hiç örnek bulunmadı.`;
+
+  const rows = [
+    {
+      q: "Geçmişte bu olay kaç kere gerçekleşti?",
+      a: `Geçmişte güncel hareketinize en çok benzeyen ${s.samples} dönem bulundu ve analiz edildi (benzerlik motoru toplam ${data.meta.totalCandidates} pencereyi taradı, en iyi ${data.meta.topK} tanesi alındı).`,
+    },
+    {
+      q: `Kaçında yükseliş, kaçında düşüş yaşandı?`,
+      a: `${selectedHorizon} bar sonunda ${s.upCount} tanesinde yükseliş, ${s.downCount} tanesinde düşüş yaşandı. (Yukarı yönlü olasılık: %${s.upProbability.toFixed(0)})`,
+    },
+    {
+      q: "Ortalama yükseliş ve düşüş yüzde kaç?",
+      a:
+        s.upCount > 0 && s.downCount > 0
+          ? `Yükselen dönemler ortalama +%${s.avgUpMove.toFixed(1)}, düşen dönemler ortalama %${s.avgDownMove.toFixed(1)} değişti.`
+          : s.upCount > 0
+            ? `Düşüş örneği yok; yükselen dönemler ortalama +%${s.avgUpMove.toFixed(1)} değişti.`
+            : s.downCount > 0
+              ? `Yükseliş örneği yok; düşen dönemler ortalama %${s.avgDownMove.toFixed(1)} değişti.`
+              : "Örnek yok.",
+    },
+    {
+      q: "Kaçında %20, %40 ve %50 üzeri yükseliş gerçekleşti?",
+      a:
+        s.over20Count === 0 && s.over40Count === 0 && s.over50Count === 0
+          ? "Hiçbir dönemde bu eşiklerin üzerinde yükseliş görülmedi."
+          : `%20 üzeri: ${s.over20Count} dönem · %40 üzeri: ${s.over40Count} dönem · %50 üzeri: ${s.over50Count} dönem.`,
+    },
+    {
+      q: "Bu hareketler ortalama kaç mumda tamamlandı?",
+      a:
+        s.avgBarsToPeak !== null || s.avgBarsToTrough !== null
+          ? [
+              s.avgBarsToPeak !== null ? `Yükselişler ortalama ${s.avgBarsToPeak.toFixed(0)} mumda zirvesine ulaştı` : null,
+              s.avgBarsToTrough !== null ? `düşüşler ortalama ${s.avgBarsToTrough.toFixed(0)} mumda dibi gördü` : null,
+            ]
+              .filter(Boolean)
+              .join("; ") + "."
+          : no("hareket"),
+    },
+    {
+      q: "Yükseliş öncesinde fiyat maksimum ne kadar düştü?",
+      a:
+        s.avgDrawdownBeforeRise !== null
+          ? `Yükseliş görülen dönemlerde, benzer oluşum sırasında fiyat ortalama en çok %${s.avgDrawdownBeforeRise.toFixed(1)} geriledi; en kötü dönemde bu gerileme %${(s.maxDrawdownBeforeRise ?? 0).toFixed(1)} oldu.`
+          : "Yükseliş örneği bulunmadığı için bu soruya cevap verilemiyor.",
+    },
+    {
+      q: "Bağımsız test verilerinde sonuçlar doğrulandı mı?",
+      a: validationAnswer(s),
+    },
+    {
+      q: "Gerçek bir istatistiksel avantaj var mı?",
+      a: advantageVerdict(s),
+    },
+  ];
+
+  qa.innerHTML = rows
+    .map((r) => `<div class="qa-item"><div class="qa-q">${esc(r.q)}</div><div class="qa-a">${esc(r.a)}</div></div>`)
+    .join("");
+}
+
 function render(data) {
   showEl($("results"));
+  renderHorizonTabs(data);
+  renderQa(data);
+  renderDetailTables(data);
+  hideEl($("summary"));
+  hideEl($("detail"));
+  $("toggle-detail").textContent = "Teknik Detayı Göster";
+  drawChart(data);
+}
 
+function renderDetailTables(data) {
   const pct = (v, digits = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;
   const cls = (v) => (v >= 0 ? "up" : "down");
-
-  $("current-info").innerHTML = `
-    <div class="card"><div class="label">Veri Aralığı</div><div class="value">${esc(data.meta.firstDate)} → ${esc(data.meta.lastDate)}</div></div>
-    <div class="card"><div class="label">Bar Sayısı</div><div class="value">${data.meta.bars}</div></div>
-    <div class="card"><div class="label">Güncel Pencere</div><div class="value">${esc(data.current.startDate)} → ${esc(data.current.endDate)}</div></div>
-    <div class="card"><div class="label">Son Kapanış</div><div class="value">${data.current.lastClose}</div></div>
-    <div class="card"><div class="label">Pencere Getirisi</div><div class="value ${cls(data.current.path.at(-1))}">${pct(data.current.path.at(-1))}</div></div>
-  `;
 
   const headHorizons = data.meta.horizons;
   let matchesHtml = "<thead><tr><th>Tarih</th><th>Benzerlik</th><th>DTW</th>";
@@ -88,29 +215,34 @@ function render(data) {
   matchesHtml += "</tbody>";
   $("matches-table").innerHTML = matchesHtml;
 
-  let statsHtml = "<thead><tr><th>Ufuk</th><th>Örnek</th><th>Yukarı %</th><th>Aşağı %</th><th>Ort. Yükseliş</th><th>Ort. Düşüş</th><th>Ort. MFE</th><th>Ort. MAE</th><th>En İyi</th><th>En Kötü</th><th>Edge (Bekl. Değer)</th></tr></thead><tbody>";
+  let statsHtml = "<thead><tr><th>Ufuk</th><th>Örnek</th><th>Yukarı</th><th>Aşağı</th><th>Yukarı %</th><th>Ort. Yükseliş</th><th>Ort. Düşüş</th><th>%20+</th><th>%40+</th><th>%50+</th><th>Ort. MFE</th><th>Ort. MAE</th><th>En İyi</th><th>En Kötü</th><th>Edge (Bekl. Değer)</th><th>p değeri</th><th>Doğrulama yön uyumu</th></tr></thead><tbody>";
   for (const s of data.stats) {
     statsHtml += `<tr>
       <td>${s.horizon} bar</td>
       <td>${s.samples}</td>
+      <td>${s.upCount}</td>
+      <td>${s.downCount}</td>
       <td class="up">${s.upProbability.toFixed(1)}%</td>
-      <td class="down">${s.downProbability.toFixed(1)}%</td>
       <td class="up">${pct(s.avgUpMove)}</td>
       <td class="down">${pct(s.avgDownMove)}</td>
+      <td>${s.over20Count}</td>
+      <td>${s.over40Count}</td>
+      <td>${s.over50Count}</td>
       <td class="up">${pct(s.avgMfe)}</td>
       <td class="down">${pct(s.avgMae)}</td>
       <td class="up">${pct(s.bestCase)}</td>
       <td class="down">${pct(s.worstCase)}</td>
       <td class="${cls(s.expectancy)}">${pct(s.expectancy, 3)}</td>
+      <td>${s.pValue !== null ? s.pValue.toFixed(4) : "—"}</td>
+      <td>${s.validation ? (s.validation.directionAgrees === null ? "—" : s.validation.directionAgrees ? "var" : "yok") : "—"}</td>
     </tr>`;
   }
   statsHtml += "</tbody>";
   $("stats-table").innerHTML = statsHtml;
-
-  drawChart(data);
 }
 
 function drawChart(data) {
+  if (!data) return;
   const canvas = $("chart");
   const ctx = canvas.getContext("2d");
   const W = canvas.width;
